@@ -1,0 +1,33 @@
+{
+  "name": "kb-sync-tnh",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "start": "tsx main.ts"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hautn-dev/kb-sync-tnh.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "bugs": {
+    "url": "https://github.com/hautn-dev/kb-sync-tnh/issues"
+  },
+  "homepage": "https://github.com/hautn-dev/kb-sync-tnh#readme",
+  "dependencies": {
+    "cheerio": "^1.2.0",
+    "openai": "^7.82.1",
+    "tsx": "^4.23.16",
+    "turndown": "^7.2.5"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/turndown": "^5.0.6",
+    "typescript": "^7.1.2"
+  }
+}
