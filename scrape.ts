@@ -1,14 +1,17 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdirSync, rmSync, writeFileSync, createReadStream } from "fs";
 import * as cheerio from "cheerio";
 import TurndownService from "turndown";
 import { gfm } from "turndown-plugin-gfm";
+import OpenAI from "openai";
+import "dotenv/config";
+const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
 const API =
   "https://support.optisigns.com/api/v2/help_center/en-us/articles.json?per_page=100";
 const OUT_DIR = "articles";
 const MARK = "URLMARKER";
 
-const LIMIT = 50;
+const LIMIT = 10;
 
 type Article = {
   title: string;
@@ -56,12 +59,25 @@ function toSlug(url: string): string {
     .slice(0, 120);
 }
 
+async function uploadMultipleMarkdown(vectorStoreId: string, paths: string[]) {
+  const fileStreams = paths.map((path) => createReadStream(path));
+
+  const batch = await openai.vectorStores.fileBatches.uploadAndPoll(
+    vectorStoreId,
+    { files: fileStreams },
+  );
+
+  console.log("Status batch:", batch.status);
+  console.log("Count file:", batch.file_counts);
+}
+
 export async function scrape(): Promise<void> {
-  await rm(OUT_DIR, { recursive: true, force: true });
-  await mkdir(OUT_DIR, { recursive: true });
+  rmSync(OUT_DIR, { recursive: true, force: true });
+  mkdirSync(OUT_DIR, { recursive: true });
 
   let url: string | null = API;
   let saved = 0;
+  const filePaths = [];
 
   while (url && saved < LIMIT) {
     const res: Response = await fetch(url);
@@ -71,11 +87,14 @@ export async function scrape(): Promise<void> {
     for (const article of page.articles) {
       if (saved >= LIMIT) break;
       if (article.draft || !article.body) continue;
-      const file = `${OUT_DIR}/${toSlug(article.html_url)}.md`;
-      await writeFile(file, toMarkdown(article), "utf8");
+      const filePath = `${OUT_DIR}/${toSlug(article.html_url)}.md`;
+      writeFileSync(filePath, toMarkdown(article), "utf8");
+      filePaths.push(filePath);
       saved++;
     }
     console.log(`[scrape] saved=${saved}`);
     url = page.next_page;
   }
+
+  await uploadMultipleMarkdown(process.env.VECTOR_STORE_ID ?? "", filePaths);
 }
