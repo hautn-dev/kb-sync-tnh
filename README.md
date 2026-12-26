@@ -1,6 +1,8 @@
 # kb-sync-tnh
 
-Syncs support.optisigns.com articles (Zendesk API) to an OpenAI vector store, uploading only new or updated ones. Written in JavaScript instead of Python; entry point: `main.js`.
+Syncs support.optisigns.com articles (Zendesk API) to an OpenAI vector store, uploading only new or updated ones.
+
+**Why JavaScript instead of Python:** the job description mentions JavaScript and TypeScript training, and I know them better than Python. I see this test as being about logic and problem solving, which I can show best in a language I understand well. The entry point is `main.js` (instead of `main.py`).
 
 ## Setup and run locally
 
