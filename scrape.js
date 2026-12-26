@@ -1,8 +1,9 @@
-import { mkdirSync, rmSync, writeFileSync, createReadStream } from "fs";
+import { mkdirSync, rmSync, writeFileSync, readFileSync } from "fs";
+import { createHash } from "crypto";
 import * as cheerio from "cheerio";
 import TurndownService from "turndown";
 import { gfm } from "turndown-plugin-gfm";
-import OpenAI from "openai";
+import OpenAI, { toFile } from "openai";
 import "dotenv/config";
 
 const openai = new OpenAI({ apiKey: process.env.API_KEY });
@@ -10,8 +11,8 @@ const openai = new OpenAI({ apiKey: process.env.API_KEY });
 const API =
   "https://support.optisigns.com/api/v2/help_center/en-us/articles.json?per_page=100";
 const OUT_DIR = "articles";
-const MARK = "URLMARKER";
-const LIMIT = 10; // tạm để test, đổi trước khi nộp
+const LIMIT = 30;
+
 const turndown = new TurndownService({
   headingStyle: "atx",
   codeBlockStyle: "fenced",
@@ -34,10 +35,9 @@ function toMarkdown(article) {
     const src = $(el).attr("src");
     if (src) $(el).replaceWith(`<p><a href="${src}">Video</a></p>`);
   });
-  $("h1, h2, h3").after(`<p>${MARK}</p>`);
 
   const urlLine = `Article URL: ${article.html_url}`;
-  const body = turndown.turndown($.html()).replaceAll(MARK, () => urlLine);
+  const body = turndown.turndown($.html());
   return `# ${article.title}\n\n${urlLine}\n\n${body.trim()}\n`;
 }
 
@@ -49,42 +49,93 @@ function toSlug(url) {
     .slice(0, 120);
 }
 
-async function uploadMultipleMarkdown(vectorStoreId, paths) {
-  const fileStreams = paths.map((path) => createReadStream(path));
+function getHash(content) {
+  return createHash("sha256").update(content).digest("hex");
+}
 
-  const batch = await openai.vectorStores.fileBatches.uploadAndPoll(
-    vectorStoreId,
-    { files: fileStreams },
-  );
+async function getStoreFiles(storeId) {
+  const storeFiles = {};
+  for await (const file of openai.vectorStores.files.list(storeId)) {
+    const info = await openai.files.retrieve(file.id);
+    const [articleId, hash] = info.filename.replace(".md", "").split("-");
+    storeFiles[articleId] = { fileId: file.id, hash };
+  }
+  return storeFiles;
+}
 
-  console.log("Status batch:", batch.status);
-  console.log("Count file:", batch.file_counts);
+async function removeFile(storeId, fileId) {
+  await openai.vectorStores.files.delete(fileId, { vector_store_id: storeId });
+  await openai.files.delete(fileId);
+}
+
+async function uploadFile(storeId, article) {
+  const name = `${article.id}-${article.hash}.md`;
+  const file = await toFile(readFileSync(article.filePath), name);
+  const result = await openai.vectorStores.files.uploadAndPoll(storeId, file);
+  if (result.status !== "completed") {
+    await removeFile(storeId, result.id);
+    throw new Error(`Upload failed: ${name}`);
+  }
 }
 
 export async function scrape() {
   rmSync(OUT_DIR, { recursive: true, force: true });
   mkdirSync(OUT_DIR, { recursive: true });
 
+  // step 1: scrape articles today
   let url = API;
-  let saved = 0;
-  const filePaths = [];
+  const articles = [];
 
-  while (url && saved < LIMIT) {
+  while (url && articles.length < LIMIT) {
     const res = await fetch(url);
     if (!res.ok) throw new Error(`Zendesk API error ${res.status}`);
     const page = await res.json();
 
     for (const article of page.articles) {
-      if (saved >= LIMIT) break;
+      if (articles.length >= LIMIT) break;
       if (article.draft || !article.body) continue;
+      const content = toMarkdown(article);
       const filePath = `${OUT_DIR}/${toSlug(article.html_url)}.md`;
-      writeFileSync(filePath, toMarkdown(article), "utf8");
-      filePaths.push(filePath);
-      saved++;
+      writeFileSync(filePath, content, "utf8");
+      articles.push({ id: article.id, hash: getHash(content), filePath });
     }
-    console.log(`[scrape] saved=${saved}`);
+    console.log(`[scrape] saved=${articles.length}`);
     url = page.next_page;
   }
 
-  await uploadMultipleMarkdown(process.env.VECTOR_STORE_ID ?? "", filePaths);
+  // step 2: fetch file names and file ids from vector store
+  const storeId = process.env.VECTOR_STORE_ID;
+  const storeFiles = await getStoreFiles(storeId);
+
+  let added = 0;
+  let updated = 0;
+  let skipped = 0;
+  const delta = [];
+
+  // step 3: detect delta (new or updated articles)
+  for (const article of articles) {
+    const old = storeFiles[article.id]; // find by article id
+
+    if (old === undefined) {
+      delta.push(article); // new article
+      added++;
+      continue;
+    }
+
+    if (old.hash === article.hash) {
+      skipped++; // not changed
+      continue;
+    }
+
+    delta.push({ ...article, oldFileId: old.fileId }); // updated article
+    updated++;
+  }
+  // step 4: upload delta (5 files at a time), delete the old file if updated
+  // step 4: upload delta one by one, delete the old file if updated
+  for (const article of delta) {
+    await uploadFile(storeId, article);
+    if (article.oldFileId) await removeFile(storeId, article.oldFileId);
+    console.log(`[upload] ${article.filePath}`);
+  }
+  console.log(`[sync] added=${added} updated=${updated} skipped=${skipped}`);
 }
