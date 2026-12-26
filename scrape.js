@@ -130,7 +130,7 @@ export async function scrape() {
     delta.push({ ...article, oldFileId: old.fileId }); // updated article
     updated++;
   }
-  // step 4: upload delta (5 files at a time), delete the old file if updated
+
   // step 4: upload delta one by one, delete the old file if updated
   for (const article of delta) {
     await uploadFile(storeId, article);
