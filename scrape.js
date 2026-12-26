@@ -73,20 +73,18 @@ async function uploadFile(storeId, article) {
   const name = `${article.id}-${article.hash}.md`;
   const file = await toFile(readFileSync(article.filePath), name);
 
-  // 1. Upload file lên OpenAI Storage trước để lấy file_id
   const uploadedFile = await openai.files.create({
     file,
     purpose: "assistants",
   });
 
-  // 2. Gắn vào Vector Store kèm custom chunking_strategy
   const result = await openai.vectorStores.files.createAndPoll(storeId, {
     file_id: uploadedFile.id,
     chunking_strategy: {
       type: "static",
       static: {
-        max_chunk_size_tokens: 4096, // Tối đa 4096 tokens
-        chunk_overlap_tokens: 400, // Không vượt quá 50% max_chunk_size_tokens
+        max_chunk_size_tokens: 4096,
+        chunk_overlap_tokens: 400,
       },
     },
   });
