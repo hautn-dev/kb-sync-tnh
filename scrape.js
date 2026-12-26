@@ -11,6 +11,7 @@ const openai = new OpenAI({ apiKey: process.env.API_KEY });
 const API =
   "https://support.optisigns.com/api/v2/help_center/en-us/articles.json?per_page=100";
 const OUT_DIR = "articles";
+const MARK = "URLMARKER";
 const LIMIT = 30;
 
 const turndown = new TurndownService({
@@ -35,9 +36,9 @@ function toMarkdown(article) {
     const src = $(el).attr("src");
     if (src) $(el).replaceWith(`<p><a href="${src}">Video</a></p>`);
   });
-
+  $("h1, h2, h3").after(`<p>${MARK}</p>`);
   const urlLine = `Article URL: ${article.html_url}`;
-  const body = turndown.turndown($.html());
+  const body = turndown.turndown($.html()).replaceAll(MARK, () => urlLine);
   return `# ${article.title}\n\n${urlLine}\n\n${body.trim()}\n`;
 }
 
@@ -71,11 +72,31 @@ async function removeFile(storeId, fileId) {
 async function uploadFile(storeId, article) {
   const name = `${article.id}-${article.hash}.md`;
   const file = await toFile(readFileSync(article.filePath), name);
-  const result = await openai.vectorStores.files.uploadAndPoll(storeId, file);
+
+  // 1. Upload file lên OpenAI Storage trước để lấy file_id
+  const uploadedFile = await openai.files.create({
+    file,
+    purpose: "assistants",
+  });
+
+  // 2. Gắn vào Vector Store kèm custom chunking_strategy
+  const result = await openai.vectorStores.files.createAndPoll(storeId, {
+    file_id: uploadedFile.id,
+    chunking_strategy: {
+      type: "static",
+      static: {
+        max_chunk_size_tokens: 4096, // Tối đa 4096 tokens
+        chunk_overlap_tokens: 400, // Không vượt quá 50% max_chunk_size_tokens
+      },
+    },
+  });
+
   if (result.status !== "completed") {
-    await removeFile(storeId, result.id);
+    await removeFile(storeId, uploadedFile.id);
     throw new Error(`Upload failed: ${name}`);
   }
+
+  return result;
 }
 
 export async function scrape() {
