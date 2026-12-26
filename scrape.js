@@ -4,24 +4,14 @@ import TurndownService from "turndown";
 import { gfm } from "turndown-plugin-gfm";
 import OpenAI from "openai";
 import "dotenv/config";
-const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+
+const openai = new OpenAI({ apiKey: process.env.API_KEY });
 
 const API =
   "https://support.optisigns.com/api/v2/help_center/en-us/articles.json?per_page=100";
 const OUT_DIR = "articles";
 const MARK = "URLMARKER";
-
-const LIMIT = 10;
-
-type Article = {
-  title: string;
-  body: string | null;
-  html_url: string;
-  draft: boolean;
-};
-
-type Page = { articles: Article[]; next_page: string | null };
-
+const LIMIT = 10; // tạm để test, đổi trước khi nộp
 const turndown = new TurndownService({
   headingStyle: "atx",
   codeBlockStyle: "fenced",
@@ -36,7 +26,7 @@ turndown.addRule("pre", {
   },
 });
 
-function toMarkdown(article: Article): string {
+function toMarkdown(article) {
   const $ = cheerio.load(article.body ?? "", null, false);
   $("script, style, nav").remove();
   $("pre br").replaceWith("\n");
@@ -51,7 +41,7 @@ function toMarkdown(article: Article): string {
   return `# ${article.title}\n\n${urlLine}\n\n${body.trim()}\n`;
 }
 
-function toSlug(url: string): string {
+function toSlug(url) {
   const last = url.split("/").pop() ?? "article";
   return decodeURIComponent(last)
     .replace(/[^A-Za-z0-9-]+/g, "-")
@@ -59,7 +49,7 @@ function toSlug(url: string): string {
     .slice(0, 120);
 }
 
-async function uploadMultipleMarkdown(vectorStoreId: string, paths: string[]) {
+async function uploadMultipleMarkdown(vectorStoreId, paths) {
   const fileStreams = paths.map((path) => createReadStream(path));
 
   const batch = await openai.vectorStores.fileBatches.uploadAndPoll(
@@ -71,18 +61,18 @@ async function uploadMultipleMarkdown(vectorStoreId: string, paths: string[]) {
   console.log("Count file:", batch.file_counts);
 }
 
-export async function scrape(): Promise<void> {
+export async function scrape() {
   rmSync(OUT_DIR, { recursive: true, force: true });
   mkdirSync(OUT_DIR, { recursive: true });
 
-  let url: string | null = API;
+  let url = API;
   let saved = 0;
   const filePaths = [];
 
   while (url && saved < LIMIT) {
-    const res: Response = await fetch(url);
+    const res = await fetch(url);
     if (!res.ok) throw new Error(`Zendesk API error ${res.status}`);
-    const page = (await res.json()) as Page;
+    const page = await res.json();
 
     for (const article of page.articles) {
       if (saved >= LIMIT) break;

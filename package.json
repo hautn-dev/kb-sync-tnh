@@ -2,10 +2,10 @@
   "name": "kb-sync-tnh",
   "version": "1.0.0",
   "description": "",
-  "main": "index.js",
+  "main": "main.js",
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
-    "start": "tsx main.ts"
+    "start": "node main.js"
   },
   "repository": {
     "type": "git",
@@ -23,13 +23,7 @@
     "cheerio": "^1.2.0",
     "dotenv": "^18.0.10",
     "openai": "^7.82.1",
-    "tsx": "^4.23.16",
     "turndown": "^7.2.5",
     "turndown-plugin-gfm": "^1.0.2"
-  },
-  "devDependencies": {
-    "@types/node": "^26.6.12",
-    "@types/turndown": "^5.0.6",
-    "typescript": "^7.1.2"
   }
 }
